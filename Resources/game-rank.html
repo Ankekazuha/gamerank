@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="游戏榜">
+<meta name="theme-color" content="#0b0b0f">
+<title>游戏排行榜</title>
+<style>
+  :root{
+    --bg:#0b0b0f; --card:#16161c; --card2:#1e1e26; --text:#f2f2f7; --sub:#9a9aa8;
+    --line:#2a2a34; --accent:#0a84ff; --gold:#ffd60a; --silver:#c7c7cc; --bronze:#cd7f32;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;}
+  body{padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 20px);}
+  header{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 14px}
+  h1{font-size:22px;margin:0;letter-spacing:.5px}
+  .refresh{background:var(--card2);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:8px 12px;font-size:14px;cursor:pointer}
+  .refresh:active{opacity:.6}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;background:var(--card);border:1px solid var(--line);color:var(--sub);
+    padding:8px 14px;border-radius:999px;font-size:14px;cursor:pointer;white-space:nowrap}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .row{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:10px 12px;margin-bottom:8px}
+  .rank{width:28px;text-align:center;font-size:16px;font-weight:700;color:var(--sub);flex:0 0 28px}
+  .rank.g1{color:var(--gold)} .rank.g2{color:var(--silver)} .rank.g3{color:var(--bronze)}
+  .icon{width:54px;height:54px;border-radius:12px;background:var(--card2);flex:0 0 54px;object-fit:cover}
+  .meta{min-width:0;flex:1}
+  .name{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dev{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .tags{font-size:11px;color:var(--sub);margin-top:3px}
+  .get{font-size:13px;color:var(--accent);font-weight:600;padding:6px 10px;border-radius:999px;
+    background:rgba(10,132,255,.12);flex:0 0 auto}
+  .status{color:var(--sub);text-align:center;padding:40px 10px;font-size:14px;line-height:1.7}
+  .skeleton{height:76px;border-radius:14px;background:linear-gradient(90deg,#16161c 25%,#20202a 37%,#16161c 63%);
+    background-size:400% 100%;animation:sh 1.2s ease infinite;margin-bottom:8px}
+  @keyframes sh{0%{background-position:100% 50%}100%{background-position:0 50%}}
+  .foot{color:#5a5a68;font-size:11px;text-align:center;margin-top:16px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <h1>游戏排行榜</h1>
+  <button class="refresh" id="refresh">刷新</button>
+</header>
+
+<div class="chips" id="regions"></div>
+<div class="chips" id="charts"></div>
+
+<div id="list"></div>
+<div class="foot">数据：Apple iTunes 公开榜单接口 · 仅展示排行榜，不提供下载</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var REGIONS = [
+    {id:"cn", name:"中国大陆"},
+    {id:"hk", name:"香港"},
+    {id:"tw", name:"台湾"},
+    {id:"us", name:"美国"},
+    {id:"jp", name:"日本"},
+    {id:"kr", name:"韩国"},
+    {id:"sg", name:"新加坡"}
+  ];
+  var CHARTS = [
+    {id:"topfreeapplications", name:"免费榜", priceTag:"获取"},
+    {id:"toppaidapplications", name:"付费榜", priceTag:""},
+    {id:"topgrossingapplications", name:"畅销榜", priceTag:""}
+  ];
+  var GAMES_GENRE = "6014";
+  var LIMIT = 100;
+
+  var state = { region:"cn", chart:"topfreeapplications" };
+  var cache = {};
+
+  var elList = document.getElementById("list");
+  var elRegions = document.getElementById("regions");
+  var elCharts = document.getElementById("charts");
+
+  function buildChips(container, items, key){
+    container.innerHTML = "";
+    items.forEach(function(item){
+      var b = document.createElement("button");
+      b.className = "chip" + (state[key] === item.id ? " on" : "");
+      b.textContent = item.name;
+      b.addEventListener("click", function(){
+        if (state[key] === item.id) return;
+        state[key] = item.id;
+        buildChips(elRegions, REGIONS, "region");
+        buildChips(elCharts, CHARTS, "chart");
+        load();
+      });
+      container.appendChild(b);
+    });
+  }
+
+  function skeleton(){
+    elList.innerHTML = "";
+    for (var i=0;i<8;i++){
+      var d = document.createElement("div");
+      d.className = "skeleton";
+      elList.appendChild(d);
+    }
+  }
+
+  function status(msg){
+    elList.innerHTML = '<div class="status">' + msg + '</div>';
+  }
+
+  function esc(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  function render(items){
+    if (!items || !items.length){
+      status("这个地区暂时没有榜单数据");
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    items.forEach(function(it, idx){
+      var name = it["im:name"] ? it["im:name"].label : "未知";
+      var artist = it["im:artist"] ? it["im:artist"].label : "";
+      var cat = it.category && it.category.attributes ? it.category.attributes.label : "游戏";
+      var img = it["im:image"] && it["im:image"].length ? it["im:image"][it["im:image"].length-1].label : "";
+      var price = it["im:price"] ? it["im:price"].label : "";
+      var link = it.id && it.id.label ? it.id.label : "";
+
+      var row = document.createElement("div");
+      row.className = "row";
+      var rankCls = idx===0 ? " g1" : idx===1 ? " g2" : idx===2 ? " g3" : "";
+      row.innerHTML =
+        '<div class="rank' + rankCls + '">' + (idx+1) + '</div>' +
+        (img ? '<img class="icon" loading="lazy" src="' + esc(img) + '" alt="">' : '<div class="icon"></div>') +
+        '<div class="meta">' +
+          '<div class="name">' + esc(name) + '</div>' +
+          '<div class="dev">' + esc(artist) + '</div>' +
+          '<div class="tags">' + esc(cat) + (price ? ' · ' + esc(price) : '') + '</div>' +
+        '</div>' +
+        '<div class="get">' + (price && price !== "获取" ? esc(price) : "查看") + '</div>';
+
+      if (link){
+        row.addEventListener("click", function(){ window.location.href = link; });
+      }
+      frag.appendChild(row);
+    });
+    elList.innerHTML = "";
+    elList.appendChild(frag);
+  }
+
+  function load(){
+    var key = state.region + "|" + state.chart;
+    if (cache[key]){
+      render(cache[key]);
+      return;
+    }
+    skeleton();
+    var url = "https://itunes.apple.com/" + state.region + "/rss/" + state.chart +
+              "/limit=" + LIMIT + "/genre=" + GAMES_GENRE + "/json";
+    fetch(url, {cache:"no-store"})
+      .then(function(r){
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function(data){
+        var items = data && data.feed && data.feed.entry ? data.feed.entry : [];
+        cache[key] = items;
+        render(items);
+      })
+      .catch(function(err){
+        status("加载失败：" + esc(err.message) +
+               "<br><br>请检查网络，或在 Safari 中直接打开。<br>提示：苹果榜单接口偶尔会限流，稍等再点刷新。");
+      });
+  }
+
+  document.getElementById("refresh").addEventListener("click", function(){
+    cache = {};
+    load();
+  });
+
+  buildChips(elRegions, REGIONS, "region");
+  buildChips(elCharts, CHARTS, "chart");
+  load();
+})();
+</script>
+</body>
+</html>
